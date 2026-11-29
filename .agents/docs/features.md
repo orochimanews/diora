@@ -54,10 +54,11 @@ le code, ses réglages et ses événements. **À mettre à jour à chaque ajout.
   `adapters/youtube/cookies.py`, `adapters/storage/account_repo.py`
 - **Événements** : `account.changed`, `account.busy`
 - **Stockage** : `data/account/account.json`, `data/account/cookies.txt`
-- **Réglage** : `[youtube] cookies_browser`, `send_cookies_to_player`
+- **Réglage** : `[youtube] send_cookies_to_player` (la connexion elle-même n'a
+  pas de réglage : Firefox est le seul import direct supporté aujourd'hui)
 - **Parcours** : Firefox (import direct) ou `cookies.txt` (n'importe quel
-  navigateur) ; validation par `check_login` ; déconnexion = suppression des
-  deux fichiers.
+  navigateur) ; validation par `check_login` (Innertube + SAPISIDHASH) ;
+  déconnexion = suppression des deux fichiers.
 
 ## F6 · Thèmes et taille de police
 

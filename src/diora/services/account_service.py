@@ -14,7 +14,13 @@ from pathlib import Path
 
 from diora.adapters.storage.account_repo import FileAccountRepository
 from diora.adapters.youtube.browser_cookies import BrowserProfile, detect_browsers, import_cookies
-from diora.adapters.youtube.cookies import Cookie, check_login, load_cookies, parse_netscape
+from diora.adapters.youtube.cookies import (
+    AUTH_DOMAINS,
+    Cookie,
+    check_login,
+    load_cookies,
+    parse_netscape,
+)
 from diora.core.errors import AccountError
 from diora.core.events import EventBus
 from diora.core.tasks import TaskRunner
@@ -87,12 +93,16 @@ class AccountService:
             self._fail("Fichier cookies.txt introuvable.")
             return
         try:
-            cookies = [cookie for cookie in parse_netscape(path.read_text(encoding="utf-8", errors="replace"))]
+            cookies = [
+                cookie
+                for cookie in parse_netscape(path.read_text(encoding="utf-8", errors="replace"))
+                if cookie.name and any(cookie.domain.lstrip(".").endswith(d) for d in AUTH_DOMAINS)
+            ]
         except OSError as exc:
             self._fail(f"Impossible de lire le fichier : {exc}")
             return
         if not cookies:
-            self._fail("Ce fichier ne contient aucun cookie lisible.")
+            self._fail("Ce fichier ne contient aucun cookie YouTube/Google lisible.")
             return
         self._finish_import(cookies, "fichier", path.name)
 

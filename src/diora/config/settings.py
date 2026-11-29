@@ -91,13 +91,6 @@ SPECS: tuple[Spec, ...] = (
         choices=("best", "medium", "low"),
     ),
     Spec("youtube", "search_results", 25, "Number of results per search (10-50)", kind="int", minimum=10, maximum=50),
-    Spec(
-        "youtube",
-        "cookies_browser",
-        "firefox",
-        "Browser used for the next cookie import: firefox | chrome | edge | brave | none",
-        choices=("firefox", "chrome", "edge", "brave", "none"),
-    ),
     Spec("youtube", "send_cookies_to_player", False, "Send account cookies when fetching the audio stream (may break playback)", kind="bool"),
 ) + tuple(
     Spec("shortcuts", action, default, comment)

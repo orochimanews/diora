@@ -248,8 +248,9 @@ class SettingsDialog(ctk.CTkToplevel):
 
         self._add_control(
             tab,
-            "Volume au démarrage",
+            "Volume",
             build_volume,
+            "Appliqué tout de suite et au prochain lancement.",
             extra_factory=build_volume_value,
         )
 
@@ -347,7 +348,8 @@ class SettingsDialog(ctk.CTkToplevel):
             tab,
             "Envoyer les cookies au lecteur",
             build_send_cookies,
-            "Désactivé par défaut : depuis 2026, YouTube peut refuser le flux audio d'une session connectée.",
+            "Désactivé par défaut : depuis 2026, YouTube peut refuser le flux audio d'une session connectée. "
+            "Pris en compte au redémarrage.",
         )
 
         def build_clear(box: tk.Misc) -> tk.Misc:

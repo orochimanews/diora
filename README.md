@@ -5,8 +5,11 @@ arrière-plan, avec une interface compacte, un thème sombre ou clair et des
 raccourcis clavier personnalisables.
 
 Diora lit uniquement l'audio : la fenêtre peut être réduite ou masquée, la
-musique continue, et l'application reste légère (≈ 150 Mo de RAM au total, dont
-mpv).
+musique continue, et l'application reste légère (environ 100 à 150 Mo de RAM au
+total, dont mpv).
+
+Application Windows uniquement : il n'y a pas de version web ou mobile. Le menu
+se réduit en icônes sur une fenêtre étroite.
 
 ---
 

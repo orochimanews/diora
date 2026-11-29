@@ -58,6 +58,15 @@ class ElidedLabel(tk.Frame):
         self._full_text = " ".join((text or "").split())
         self._redraw()
 
+    def bind_recursive(self, sequence: str, handler, add: str = "+") -> None:
+        """Bind on the frame *and* its inner label.
+
+        The label covers the frame, so binding only the frame would miss every
+        click or hover that lands on the text itself.
+        """
+        for widget in (self, self._label):
+            widget.bind(sequence, handler, add=add)
+
     def set_color(self, color: str) -> None:
         self._color = color
         self._label.configure(fg=color)

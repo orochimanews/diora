@@ -51,6 +51,19 @@ lecture sortait de l'écran. Cause : CTk multiplie `geometry()` par
 Correctif : stocker les tailles en unités logiques (`to_logical`) et clamper à
 la zone de travail Win32 (`work_area`).
 
+### B-008 — Clic sur le texte d'une ligne sans effet
+Symptôme : cliquer la ligne fonctionnait, cliquer précisément sur le titre ne
+faisait rien. Cause : `ElidedLabel` est un frame dont le `Label` interne couvre
+toute la surface ; Tk ne propage pas les clics vers le parent.
+Correctif : `ElidedLabel.bind_recursive` lie le frame *et* le label interne.
+Règle générale : tout widget composite doit exposer ce genre de helper.
+
+### B-009 — Le focus quittait le champ de recherche
+Symptôme : après une recherche, taper une nouvelle requête ne faisait rien.
+Cause : `focus_first()` volait le focus au profit de la liste.
+Correctif : le champ garde le focus, `Flèche bas` entre dans la liste. Le
+premier résultat est seulement sélectionné visuellement.
+
 ## Comment signaler un bug dans ce fichier
 
 Ajouter : symptôme observable, cause racine, correctif, test associé (le cas

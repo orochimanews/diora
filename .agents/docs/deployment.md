@@ -10,7 +10,13 @@ deploy.bat
 --frozen` (ou `uv sync`) → génération de l'icône → PyInstaller (`build/diora.spec`)
 → création de `Diora.lnk`.
 
-Sortie : `dist/Diora/Diora.exe` (onedir, démarrage rapide, ~250 Mo avec mpv).
+Sortie : `dist/Diora/Diora.exe` (onedir, démarrage rapide). Taille mesurée :
+**162 Mo** au total, dont 116 Mo pour `mpv.exe`, 9 Mo pour l'exe et le reste
+pour Python, Tk et yt-dlp.
+
+Build vérifié le 29/11/2026 : `Diora.exe --selftest` produit les captures et
+écrit dans le `data/` du projet, donc la remontée de dossier fonctionne dans le
+build figé.
 
 ## Partage du dossier `data/`
 

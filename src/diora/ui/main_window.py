@@ -173,7 +173,6 @@ class MainWindow:
             autoplay_next=bool(settings.get("playback", "autoplay_next")),
         )
         self.ctx.search.limit = int(settings.get("youtube", "search_results"))
-        self.ctx.account.default_browser = str(settings.get("youtube", "cookies_browser"))
 
         if settings_values != current_values:
             self._rebuild()

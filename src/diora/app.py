@@ -92,7 +92,6 @@ def build_context(paths: Paths, settings: Settings) -> AppContext:
         repo=FileAccountRepository(paths.account_file, paths.cookies_file),
         bus=bus,
         runner=runner,
-        default_browser=str(settings.get("youtube", "cookies_browser")),
     )
 
     return AppContext(

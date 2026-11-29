@@ -145,14 +145,21 @@ def check_login(cookies: list[Cookie], timeout: float = 12.0) -> tuple[bool, str
     when YouTube does not include it, in which case the UI shows a neutral
     label instead of inventing a name.
     """
-    sapisid = next((cookie.value for cookie in cookies if cookie.name == "SAPISID"), "")
+    sapisid = next(
+        (
+            cookie.value
+            for cookie in cookies
+            if cookie.name == "SAPISID" and _is_fresh(cookie)
+        ),
+        "",
+    )
     if not sapisid:
         return False, None
 
     header = "; ".join(
         f"{cookie.name}={cookie.value}"
         for cookie in cookies
-        if cookie.matches("www.youtube.com")
+        if cookie.matches("www.youtube.com") and _is_fresh(cookie)
     )
     payload = {
         "context": {
@@ -193,6 +200,11 @@ def check_login(cookies: list[Cookie], timeout: float = 12.0) -> tuple[bool, str
     except json.JSONDecodeError as exc:
         raise AccountError("YouTube a renvoyé une réponse illisible.") from exc
     return _parse_account_menu(data)
+
+
+def _is_fresh(cookie: Cookie) -> bool:
+    # A zero expiry means a session cookie, which is valid while the browser keeps it.
+    return cookie.expires == 0 or cookie.expires > int(time.time())
 
 
 def _authorization_header(sapisid: str, timestamp: int | None = None) -> str:

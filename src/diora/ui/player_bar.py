@@ -198,11 +198,9 @@ class PlayerBar(tk.Frame):
 
     def set_compact(self, compact: bool) -> None:
         self._compact = compact
+        # Only the clock is dropped: the volume slider stays reachable, it still
+        # fits in a narrow window.
         if compact:
             self._time.pack_forget()
-            self._volume.pack_forget()
-        else:
-            if not self._time.winfo_ismapped():
-                self._time.pack(side="left")
-            if not self._volume.winfo_ismapped():
-                self._volume.pack(side="left", padx=(4, 0))
+        elif not self._time.winfo_ismapped():
+            self._time.pack(side="left")

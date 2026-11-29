@@ -51,6 +51,8 @@ class SearchView(tk.Frame):
         self._entry.grid(row=0, column=0, sticky="ew")
         self._entry.bind("<Return>", lambda _e: self.search())
         self._entry.bind("<KP_Enter>", lambda _e: self.search())
+        self._entry.bind("<Down>", lambda _e: self._focus_results())
+        self._entry.bind("<Up>", lambda _e: self._focus_results())
 
         self._button = IconButton(
             bar,
@@ -118,7 +120,12 @@ class SearchView(tk.Frame):
             text=f"{len(tracks)} résultats{suffix} · Entrée pour lire, flèches pour choisir",
             fg=self.theme.c("text_muted"),
         )
+        # Keep the typing focus in the entry; pressing Down moves into the list.
+        self._results.select(0)
+
+    def _focus_results(self) -> str:
         self._results.focus_first()
+        return "break"
 
     def _on_failed(self, query: str, message: str) -> None:
         self._status.configure(text=message, fg=self.theme.c("danger"))

@@ -92,10 +92,14 @@ class TrackRow(tk.Frame):
         )
         self._trailing.grid(row=0, column=2, rowspan=2, sticky="e", padx=(4, 14))
 
-        for widget in (self, self._play, self._text, self._title, self._subtitle, self._trailing):
+        for widget in (self, self._play, self._text, self._trailing):
             widget.bind("<Button-1>", self._click, add="+")
             widget.bind("<Enter>", self._enter, add="+")
             widget.bind("<Leave>", self._leave, add="+")
+        for label in (self._title, self._subtitle):
+            label.bind_recursive("<Button-1>", self._click)
+            label.bind_recursive("<Enter>", self._enter)
+            label.bind_recursive("<Leave>", self._leave)
         self.configure(cursor="hand2")
 
     # ----------------------------------------------------------------- visuals
