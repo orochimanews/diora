@@ -72,7 +72,17 @@ class ScrollFrame(tk.Frame):
     def _bind_wheel(self, _event: tk.Event) -> None:
         self.canvas.bind_all("<MouseWheel>", self._on_wheel)
 
-    def _unbind_wheel(self, _event: tk.Event) -> None:
+    def _unbind_wheel(self, event: tk.Event) -> None:
+        # Tk fires <Leave> when the pointer moves onto a child (a row), so the
+        # binding must only be removed when the pointer really left the area.
+        try:
+            widget = event.widget
+            x, y = widget.winfo_pointerxy()
+            under = widget.winfo_containing(x, y)
+        except tk.TclError:
+            under = None
+        if under is not None and (under is self or str(under).startswith(str(self))):
+            return
         self.canvas.unbind_all("<MouseWheel>")
 
     def _on_wheel(self, event: tk.Event) -> None:

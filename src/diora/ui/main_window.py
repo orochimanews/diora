@@ -279,13 +279,15 @@ class MainWindow:
 
     def _apply_compact(self, force: bool = False) -> None:
         self._resize_job = None
-        width = self.root.winfo_width()
-        compact = bool(self.ctx.settings.get("app", "compact_nav")) or width < COMPACT_WIDTH
+        # Thresholds are expressed in logical pixels (the units used by the
+        # layout), while Tk reports physical ones on a scaled display.
+        logical_width = to_logical(self.root, self.root.winfo_width())
+        compact = bool(self.ctx.settings.get("app", "compact_nav")) or logical_width < COMPACT_WIDTH
         if compact == self._compact and not force:
             return
         self._compact = compact
         self.nav.set_compact(compact)
-        self.player.set_compact(width < 860)
+        self.player.set_compact(logical_width < 860)
 
     # ------------------------------------------------------------------ window
     def _set_icon(self) -> None:

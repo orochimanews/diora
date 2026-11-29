@@ -17,8 +17,12 @@ bin/*
 
 # Build output
 dist/
+build/diora/
 build/_*
 *.log
+
+# Generated launcher (absolute path, machine specific)
+Diora.lnk
 
 # OS / editors
 Thumbs.db
