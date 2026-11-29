@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Local secrets and user data (never committed)
+.env
+data/*
+!data/.gitkeep
+
+# Bundled binaries (fetched with scripts/fetch_mpv.py)
+bin/*
+!bin/.gitkeep
+
+# Build output
+dist/
+build/_*
+*.log
+
+# OS / editors
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

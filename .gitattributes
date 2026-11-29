@@ -1,0 +1,12 @@
+# Normalisation des fins de ligne
+* text=auto eol=lf
+
+# Les scripts console Windows DOIVENT rester en CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binaires
+*.exe binary
+*.ico binary
+*.png binary
+*.7z binary
