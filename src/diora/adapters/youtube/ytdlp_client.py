@@ -5,7 +5,8 @@ yt-dlp does two jobs for us:
 1. **search** - ``ytsearchN:query`` needs no API key and no quota;
 2. **stream resolution** - it returns a direct audio URL that mpv can play.
    That URL is not the web player: there is no ad, no tracking script, and it
-   works with the window minimized.
+   works with the window minimized. Video mode asks for a progressive (muxed)
+   stream so mpv has one URL to play and seek in, letterboxed in our own panel.
 
 Deliberate choice: account cookies are *not* sent when resolving the stream.
 Since 2026 YouTube answers authenticated sessions with SABR-only formats that
@@ -27,16 +28,32 @@ from typing import Any
 import yt_dlp
 
 from diora.core.errors import MediaSourceError, StreamResolveError
-from diora.domain.models import ResolvedStream, Track
+from diora.domain.models import MediaMode, ResolvedStream, Track
 
 logger = logging.getLogger(__name__)
 
 STREAM_TTL = 5 * 60 * 60  # googlevideo URLs live about six hours
+VIDEO_SUFFIXES = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"}
 
 QUALITY_FORMATS = {
     "best": "bestaudio/best",
     "medium": "bestaudio[abr<=128]/bestaudio/best",
     "low": "bestaudio[abr<=96]/bestaudio/best",
+}
+
+# Video mode wants the picture at up to 720p. YouTube no longer serves muxed
+# progressive files, so this asks for a DASH pair (video-only + audio-only) and
+# mpv plays the second stream as the soundtrack of the first. The older muxed
+# "best" format is still accepted when a video happens to have one; the audio
+# fallback keeps sound working if YouTube refuses everything else.
+def _dash_pair(max_height: int) -> str:
+    return f"bestvideo[height<={max_height}]+bestaudio/best/bestaudio"
+
+
+VIDEO_FORMATS = {
+    "best": _dash_pair(720),
+    "medium": _dash_pair(480),
+    "low": _dash_pair(360),
 }
 
 
@@ -55,6 +72,18 @@ class _YtDlpLogger:
 
     def error(self, message: str) -> None:
         logger.warning("yt-dlp: %s", message)
+
+
+def _is_video_entry(entry: dict[str, Any]) -> bool:
+    """Tell real videos apart from the channel/playlist cards in search results.
+
+    ``ytsearch`` mixes both kinds: a channel entry has a 24-char id starting
+    with ``UC`` and an ``ie_key`` of ``YoutubeTab``. Keeping it in the queue
+    would make play/next fail on a URL that is not a watch page.
+    """
+    if entry.get("ie_key") not in (None, "Youtube"):
+        return False
+    return len(str(entry.get("id") or "")) == 11
 
 
 def _friendly_error(exc: Exception) -> str:
@@ -123,7 +152,7 @@ class YtDlpSource:
         entries = (info or {}).get("entries") or []
         tracks: list[Track] = []
         for entry in entries:
-            if not isinstance(entry, dict) or not entry.get("id"):
+            if not isinstance(entry, dict) or not _is_video_entry(entry):
                 continue
             track = Track.from_youtube_entry(entry)
             if track.source == "youtube" and track.id:
@@ -131,9 +160,12 @@ class YtDlpSource:
         return tracks
 
     # --------------------------------------------------------------- resolve
-    def resolve(self, track: Track) -> ResolvedStream:
+    def resolve(self, track: Track, mode: MediaMode = MediaMode.AUDIO) -> ResolvedStream:
+        if track.source == "local":
+            return self._resolve_local(track, mode)
+        video = mode is MediaMode.VIDEO
         options = self._base_options()
-        options["format"] = QUALITY_FORMATS[self._quality]
+        options["format"] = (VIDEO_FORMATS if video else QUALITY_FORMATS)[self._quality]
         options["noplaylist"] = True
         if self._send_cookies and self._cookies_file and self._cookies_file.is_file():
             options["cookiefile"] = str(self._cookies_file)
@@ -146,19 +178,59 @@ class YtDlpSource:
 
         if not isinstance(info, dict):
             raise StreamResolveError("YouTube n'a renvoyé aucune information pour cette vidéo.")
+        audio_url: str | None = None
+        parts = info.get("requested_formats") or []
+        if video and len(parts) >= 2:
+            picture = _pick_part(parts, video=True)
+            sound = _pick_part(parts, video=False)
+            if picture and sound:
+                # DASH pair: mpv shows one URL and takes the other as its audio
+                # track, which is how a picture and a sound stay in sync.
+                url, audio_url = picture, sound
+                headers = info.get("http_headers") or {}
+                return ResolvedStream(
+                    url=str(url),
+                    headers={str(k): str(v) for k, v in headers.items() if k and v},
+                    expires_at=time.time() + STREAM_TTL,
+                    mode=MediaMode.VIDEO,
+                    audio_url=str(audio_url),
+                )
+
         url = info.get("url")
         if not url:
-            url = self._first_format_url(info)
+            url = self._first_format_url(info, video=video)
         if not url:
             raise StreamResolveError(
                 "Aucun flux audio disponible pour cette vidéo. "
                 "Mettez yt-dlp à jour si le problème persiste."
             )
         headers = info.get("http_headers") or {}
+        # The selector fell back to a sound-only format: report audio so the UI
+        # does not keep an empty video panel on screen.
+        delivered = MediaMode.VIDEO if video and _has_picture(info) else MediaMode.AUDIO
         return ResolvedStream(
             url=str(url),
             headers={str(k): str(v) for k, v in headers.items() if k and v},
             expires_at=time.time() + STREAM_TTL,
+            mode=delivered,
+        )
+
+    @staticmethod
+    def _resolve_local(track: Track, mode: MediaMode) -> ResolvedStream:
+        """A downloaded file is already a direct stream for mpv."""
+        path = Path(track.id)
+        if not path.is_file():
+            raise StreamResolveError(
+                "Ce fichier local est introuvable. Il a peut-être été déplacé ou supprimé."
+            )
+        has_picture = path.suffix.lower() in VIDEO_SUFFIXES
+        delivered = MediaMode.VIDEO if mode is MediaMode.VIDEO and has_picture else MediaMode.AUDIO
+        # Expired on purpose: the file may be deleted between two plays, and the
+        # cheap existence check above must run every time.
+        return ResolvedStream(
+            url=str(path),
+            expires_at=0.0,
+            mode=delivered,
         )
 
     # ---------------------------------------------------------------- helpers
@@ -177,13 +249,32 @@ class YtDlpSource:
         }
 
     @staticmethod
-    def _first_format_url(info: dict[str, Any]) -> str | None:
+    def _first_format_url(info: dict[str, Any], video: bool = False) -> str | None:
         formats = info.get("formats") or []
-        audio = [fmt for fmt in formats if fmt.get("acodec") not in (None, "none")]
-        for fmt in reversed(audio):
+        usable = [
+            fmt
+            for fmt in formats
+            if fmt.get("acodec") not in (None, "none")
+            and (not video or fmt.get("vcodec") not in (None, "none"))
+        ]
+        for fmt in reversed(usable):
             if fmt.get("url"):
                 return fmt["url"]
         return None
+
+
+def _has_picture(info: dict[str, Any]) -> bool:
+    """True when the selected stream carries a video track."""
+    return info.get("vcodec") not in (None, "none")
+
+
+def _pick_part(parts: list[dict[str, Any]], *, video: bool) -> str | None:
+    """URL of the audio-only or video-only half of a DASH pair."""
+    for part in parts:
+        codec = part.get("vcodec") if video else part.get("acodec")
+        if codec not in (None, "none") and part.get("url"):
+            return str(part["url"])
+    return None
 
 
 def installed_version() -> str:

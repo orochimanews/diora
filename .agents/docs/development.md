@@ -29,9 +29,10 @@ pas forcément un bug Diora : vérifier la version de yt-dlp avant de chercher.
 uv run python -m diora --selftest
 ```
 
-Écrit 5 captures dans `data/_selftest/` (recherche sombre, historique, compte,
-paramètres, recherche claire) puis quitte. Utile pour valider un changement de
-layout sans lancer l'app à la main.
+Écrit 12 captures dans `data/_selftest/` (playlists, recherche, radio,
+historique, compte, local, onglets des paramètres, recherche claire) puis
+quitte. Utile pour valider un changement de layout sans lancer l'app à la main.
+Le détail est dans `.agents/skills/ui-selftest.md`.
 
 ## Conventions
 

@@ -5,10 +5,11 @@ Point d'entrée pour l'agent de développement. Lire ce fichier avant toute tâc
 
 ## Le projet en 30 secondes
 
-Diora : lecteur audio YouTube desktop (Windows), Python 3.11, uv, CustomTkinter.
-Les flux audio sont résolus par **yt-dlp** et lus par **mpv** (processus fils,
-IPC JSON). Tout l'état tient dans `data/` (TOML/JSON). Pas de serveur, pas de
-base de données, pas de port ouvert.
+Diora : lecteur audio YouTube et radio desktop (Windows), Python 3.11, uv,
+CustomTkinter. Les flux YouTube sont résolus par **yt-dlp**, les radios viennent
+du catalogue public **Radio Browser** ; **mpv** lit tout (processus fils, IPC
+JSON). Tout l'état tient dans `data/` (TOML/JSON). Pas de serveur, pas de base
+de données, pas de port ouvert.
 
 ## Commandes
 
@@ -47,11 +48,13 @@ base de données, pas de port ouvert.
 src/diora/
 ├─ __main__.py        CLI, .env, logging, --selftest
 ├─ app.py             composition root : construit les services (build_context)
-├─ core/              errors, events (bus), tasks (threads), logging
+├─ core/              errors, events (bus), tasks (threads), keycombos, logging
 ├─ config/            env.py, paths.py, settings.py (schéma + validation)
 ├─ domain/            models.py (Track, PlaybackState), ports.py (Protocols)
-├─ services/          search, playback (machine à états), account, history
-├─ adapters/          youtube/ (yt-dlp, cookies), audio/ (mpv IPC), storage/ (JSON)
+├─ services/          search, playback (machine à états), radio, account,
+│                      playlists, downloads, history, hotkeys
+├─ adapters/          youtube/ (yt-dlp, cookies), radio/ (Radio Browser),
+│                      audio/ (mpv IPC), storage/ (JSON), windows/ (hotkeys)
 └─ ui/                theme, icons, bridge, shortcuts, nav_bar, player_bar, views/, dialogs/, widgets/
 ```
 
@@ -74,6 +77,16 @@ tout. Un service ne connaît jamais un widget ; une vue ne connaît jamais yt-dl
 
 - **yt-dlp casse régulièrement** (SABR, PO tokens). Voir
   `.agents/skills/ytdlp-playback-debug.md`.
+- **YouTube ne sert plus de flux muxé** : une vidéo = deux URLs DASH. mpv joue
+  l'image et prend le son via `audio-files` (sinon « no audio or video data
+  played »). Toute option vidéo de mpv est fixée au démarrage : changer de mode
+  impose de recréer le process (`PlaybackService._drop_engine`).
+- **Radio = flux direct** : `Track.id` est l'URL et `RadioStreamResolver` la
+  renvoie telle quelle ; ne pas passer par yt-dlp. L'enregistrement est fait par
+  mpv (`stream-record`) et le fichier n'est complété qu'à l'arrêt.
+- **mpv `--wid`** : passer le handle d'un `tk.Frame`; mpv dessine dedans et suit
+  les redimensionnements. Couper `--input-default-bindings` sinon mpv avale
+  Espace et les flèches.
 - **CTk 6.0** : `command` se déclenche au relâchement, un clic sur un autre
   widget retire le focus d'un `CTkEntry`.
 - **Rebuild complet** de l'UI au changement de thème/échelle

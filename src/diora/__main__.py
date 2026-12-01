@@ -76,11 +76,18 @@ def _run_selftest(window, paths, target: str) -> int:
         print(f"screenshot: {path}")
 
     try:
-        snap("01_search_dark")
+        window.show_tab("playlists")
+        snap("01_playlists_dark")
+        window.show_tab("search")
+        snap("02_search_dark")
+        window.show_tab("radio")
+        snap("03_radio_dark")
         window.show_tab("history")
-        snap("02_history_dark")
+        snap("04_history_dark")
         window.show_tab("account")
-        snap("03_account_dark")
+        snap("05_account_dark")
+        window.show_tab("local")
+        snap("06_local_dark")
         window.open_settings()
         dialog = window._settings_dialog
         if dialog is not None:
@@ -91,7 +98,7 @@ def _run_selftest(window, paths, target: str) -> int:
                 dialog._tabs.set(name)
                 dialog.update_idletasks()
                 dialog.update()
-                path = out_dir / f"04{chr(96 + index)}_{name.lower().replace(' ', '_')}.png"
+                path = out_dir / f"07{chr(96 + index)}_{name.lower().replace(' ', '_')}.png"
                 window.capture_widget(dialog, path)
                 shots.append(path)
                 print(f"screenshot: {path}")
@@ -99,7 +106,7 @@ def _run_selftest(window, paths, target: str) -> int:
         window.show_tab("search")
         window.ctx.settings.set("app", "theme", "light")
         window._rebuild()
-        snap("05_search_light")
+        snap("08_search_light")
         window.ctx.settings.set("app", "theme", "dark")
         window._rebuild()
     except Exception:

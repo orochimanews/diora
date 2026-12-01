@@ -10,14 +10,22 @@ from pathlib import Path
 
 ROOT = Path(SPECPATH).resolve().parent  # build/ -> project root
 
+DATAS = [
+    (str(ROOT / "assets"), "assets"),
+    (str(ROOT / "bin" / "mpv.exe"), "bin"),
+]
+# ffmpeg is required for downloads only: keep old checkouts buildable even if
+# the binary has not been fetched yet.
+for binary in ("ffmpeg.exe", "ffprobe.exe"):
+    path = ROOT / "bin" / binary
+    if path.is_file():
+        DATAS.append((str(path), "bin"))
+
 a = Analysis(
     [str(ROOT / "scripts" / "launch.py")],
     pathex=[str(ROOT / "src")],
     binaries=[],
-    datas=[
-        (str(ROOT / "assets"), "assets"),
-        (str(ROOT / "bin" / "mpv.exe"), "bin"),
-    ],
+    datas=DATAS,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

@@ -28,6 +28,20 @@ def format_position(seconds: float | int | None) -> str:
     return f"{minutes}:{secs:02d}"
 
 
+def format_size(bytes_count: int | float | None) -> str:
+    """``3500000`` -> ``3,3 Mo`` (French decimal comma)."""
+    if not bytes_count or bytes_count <= 0:
+        return ""
+    value = float(bytes_count)
+    for unit in ("o", "Ko", "Mo", "Go"):
+        if value < 1024 or unit == "Go":
+            if unit == "o":
+                return f"{int(value)} {unit}"
+            return f"{value:.1f} {unit}".replace(".", ",")
+        value /= 1024
+    return ""
+
+
 def format_date(timestamp: float | None) -> str:
     """Local timezone, short French format: ``29/11 14:05``."""
     if not timestamp:

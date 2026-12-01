@@ -6,13 +6,15 @@
 deploy.bat
 ```
 
-Étapes : vérification de `uv` → téléchargement de mpv si absent → `uv sync
---frozen` (ou `uv sync`) → génération de l'icône → PyInstaller (`build/diora.spec`)
-→ création de `Diora.lnk`.
+Étapes : vérification de `uv` → téléchargement de mpv si absent → téléchargement
+de ffmpeg si absent → `uv sync --frozen` (ou `uv sync`) → génération de l'icône →
+PyInstaller (`build/diora.spec`) → création de `Diora.lnk`.
 
 Sortie : `dist/Diora/Diora.exe` (onedir, démarrage rapide). Taille mesurée :
 **162 Mo** au total, dont 116 Mo pour `mpv.exe`, 9 Mo pour l'exe et le reste
-pour Python, Tk et yt-dlp.
+pour Python, Tk et yt-dlp. ffmpeg (~90 Mo dans `bin/`) s'ajoute au build dès
+qu'il est présent ; le spec ne l'inclut que s'il existe, pour ne pas casser un
+checkout sans binaire.
 
 Build vérifié le 29/11/2026 : `Diora.exe --selftest` produit les captures et
 écrit dans le `data/` du projet, donc la remontée de dossier fonctionne dans le

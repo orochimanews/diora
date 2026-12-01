@@ -13,11 +13,14 @@ Génère dans `data/_selftest/` :
 
 | Fichier | Écran |
 |---|---|
-| `01_search_dark.png` | recherche, thème sombre |
-| `02_history_dark.png` | historique |
-| `03_account_dark.png` | compte |
-| `04_settings_dark.png` | dialogue de paramètres |
-| `05_search_light.png` | recherche, thème clair |
+| `01_playlists_dark.png` | playlists locales (onglet d'accueil) |
+| `02_search_dark.png` | recherche, thème sombre |
+| `03_radio_dark.png` | radio |
+| `04_history_dark.png` | historique |
+| `05_account_dark.png` | compte |
+| `06_local_dark.png` | médias téléchargés |
+| `07a…07e_*.png` | dialogue de paramètres, un onglet par capture |
+| `08_search_light.png` | recherche, thème clair |
 
 Ouvrir les images et vérifier :
 

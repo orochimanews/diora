@@ -37,7 +37,9 @@ class SearchService:
 
         self._token += 1
         token = self._token
-        cache_key = f"search::{self.limit}::{query.casefold()}"
+        # "search2" busts the cache written by builds that also stored the
+        # channel cards returned by yt-dlp (they cannot be played).
+        cache_key = f"search2::{self.limit}::{query.casefold()}"
         cached = self._cache.get(cache_key)
         if cached is not None:
             tracks = [Track.from_dict(item) for item in cached]

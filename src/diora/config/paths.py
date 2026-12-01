@@ -13,6 +13,7 @@ Resolution order for the data folder:
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from dataclasses import dataclass
 from functools import lru_cache
@@ -86,6 +87,26 @@ class Paths:
         return self.library_dir / "history.json"
 
     @property
+    def playlists_file(self) -> Path:
+        return self.library_dir / "playlists.json"
+
+    @property
+    def radio_favorites_file(self) -> Path:
+        return self.library_dir / "radio_favorites.json"
+
+    @property
+    def recordings_dir(self) -> Path:
+        return self.data / "recordings"
+
+    @property
+    def downloads_dir(self) -> Path:
+        return self.data / "downloads"
+
+    @property
+    def downloads_file(self) -> Path:
+        return self.library_dir / "downloads.json"
+
+    @property
     def app_icon(self) -> Path:
         return self.assets / "icon.ico"
 
@@ -99,6 +120,17 @@ class Paths:
             return Path(override).expanduser()
         return self.bin / "mpv.exe"
 
+    def ffmpeg_path(self) -> Path | None:
+        """Bundled ffmpeg first, then one installed on the system."""
+        override = os.environ.get("DIORA_FFMPEG_PATH", "").strip()
+        if override:
+            return Path(override).expanduser()
+        candidate = self.bin / "ffmpeg.exe"
+        if candidate.is_file():
+            return candidate
+        found = shutil.which("ffmpeg")
+        return Path(found) if found else None
+
     def ensure(self) -> None:
         for folder in (
             self.data,
@@ -106,6 +138,8 @@ class Paths:
             self.cache_dir,
             self.library_dir,
             self.account_dir,
+            self.recordings_dir,
+            self.downloads_dir,
         ):
             folder.mkdir(parents=True, exist_ok=True)
 

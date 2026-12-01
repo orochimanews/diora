@@ -7,8 +7,9 @@ from collections.abc import Callable
 
 import customtkinter as ctk
 
-from diora.domain.models import Track
+from diora.domain.models import MediaMode, Track
 from diora.services.search_service import SearchService
+from diora.services.thumbnail_service import ThumbnailService
 from diora.ui.bridge import UiBridge
 from diora.ui.theme import Theme
 from diora.ui.widgets.icon_button import IconButton
@@ -23,6 +24,10 @@ class SearchView(tk.Frame):
         service: SearchService,
         bridge: UiBridge,
         on_play: Callable[[Track, list[Track], int], None],
+        *,
+        on_download: Callable[[Track, MediaMode], None] | None = None,
+        thumbnails: ThumbnailService | None = None,
+        show_thumbnails: bool = False,
     ) -> None:
         super().__init__(master, bg=theme.c("bg"), bd=0, highlightthickness=0)
         self.theme = theme
@@ -67,7 +72,7 @@ class SearchView(tk.Frame):
 
         self._status = tk.Label(
             self,
-            text="Ctrl+1 pour revenir ici. Entrée pour chercher.",
+            text="Ctrl+2 pour revenir ici. Entrée pour chercher.",
             font=theme.font("small"),
             bg=theme.c("bg"),
             fg=theme.c("text_muted"),
@@ -79,7 +84,11 @@ class SearchView(tk.Frame):
             self,
             theme,
             self._play_result,
+            on_download=on_download,
             empty_text="Cherchez une vidéo pour commencer.",
+            thumbnails=thumbnails,
+            bridge=bridge,
+            show_thumbnails=show_thumbnails,
         )
         self._results.grid(row=2, column=0, sticky="nsew", padx=10, pady=(0, 4))
 
@@ -136,6 +145,9 @@ class SearchView(tk.Frame):
 
     def update_playing(self, track_id: str | None) -> None:
         self._results.set_playing(track_id)
+
+    def set_thumbnails(self, enabled: bool) -> None:
+        self._results.set_thumbnails(enabled)
 
     def on_show(self) -> None:
         self.focus_entry()

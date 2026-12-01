@@ -9,9 +9,8 @@
 | L3 | Nom du compte | YouTube n'expose pas toujours le nom dans le HTML | L'UI affiche « Compte YouTube connecté » |
 | L4 | yt-dlp figé dans l'exe | Pas de mise à jour intégrée | Reconstruire l'exe |
 | L5 | Une seule instance | Deux lancements = deux lecteurs | À ajouter (verrou de fichier) |
-| L6 | Pas de touches multimédia | Raccourcis uniquement dans l'app | `RegisterHotKey` à ajouter |
+| L6 | Pas de touches multimédia | Les touches physiques lecture/pause du clavier ne sont pas mappées ; le raccourci global Alt+P, lui, fonctionne hors de l'app | Choisir une combinaison dans Paramètres > Raccourcis |
 | L7 | Pas de reprise de lecture | Position non sauvegardée | À faire |
-| L8 | Playlists / favoris | Non implémentés | Prévu |
 
 ## Journal des bugs corrigés
 
@@ -63,6 +62,15 @@ Symptôme : après une recherche, taper une nouvelle requête ne faisait rien.
 Cause : `focus_first()` volait le focus au profit de la liste.
 Correctif : le champ garde le focus, `Flèche bas` entre dans la liste. Le
 premier résultat est seulement sélectionné visuellement.
+
+### B-010 — Clic sans effet dans le menu « Ajouter à une playlist »
+Symptôme : le menu s'ouvrait, choisir une playlist le refermait, mais aucune
+piste n'était ajoutée (pas de toast, playlist toujours vide). Cause : sur
+Windows, Tk ne dispatche la commande de l'élément sélectionné qu'après le retour
+de `tk_popup` ; détruire le `Menu` dans le `finally` annulait silencieusement cet
+appel. Correctif : garder un seul menu en mémoire jusqu'au prochain ouvert, sans
+le détruire après `tk_popup` (`PlayerBar._menu`). Vérifié avec un vrai clic
+souris, pas seulement `menu.invoke()`.
 
 ## Comment signaler un bug dans ce fichier
 

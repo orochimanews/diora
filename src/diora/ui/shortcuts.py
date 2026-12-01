@@ -1,8 +1,9 @@
 """Customisable keyboard shortcuts.
 
 Combos are stored as readable strings ("Control+1", "space", "Control+Right")
-and translated to Tk bindings here. The default tab shortcuts are the Chrome
-ones (Ctrl+1..4), as requested.
+and translated to Tk bindings here. The grammar itself lives in
+``core/keycombos.py`` because the Win32 global-hotkey adapter parses the same
+strings. The default tab shortcuts are the Chrome ones (Ctrl+1..7).
 """
 
 from __future__ import annotations
@@ -11,80 +12,11 @@ import logging
 import tkinter as tk
 from collections.abc import Callable
 
+from diora.core.keycombos import KEY_NAMES, normalize, parse
+
 logger = logging.getLogger(__name__)
 
-MODIFIER_ALIASES = {
-    "ctrl": "Control",
-    "control": "Control",
-    "alt": "Alt",
-    "opt": "Alt",
-    "shift": "Shift",
-    "super": "Super",
-    "win": "Super",
-    "cmd": "Command",
-}
-
-# canonical lowercase name -> Tk keysym
-KEY_NAMES = {
-    "space": "space",
-    "esc": "Escape",
-    "escape": "Escape",
-    "enter": "Return",
-    "return": "Return",
-    "tab": "Tab",
-    "backspace": "BackSpace",
-    "delete": "Delete",
-    "del": "Delete",
-    "insert": "Insert",
-    "home": "Home",
-    "end": "End",
-    "pageup": "Prior",
-    "pagedown": "Next",
-    "left": "Left",
-    "right": "Right",
-    "up": "Up",
-    "down": "Down",
-    "plus": "plus",
-    "minus": "minus",
-    "period": "period",
-    "comma": "comma",
-    "slash": "slash",
-    "semicolon": "semicolon",
-    "apostrophe": "apostrophe",
-    "bracketleft": "bracketleft",
-    "bracketright": "bracketright",
-}
-
 TEXT_WIDGET_CLASSES = {"Entry", "Text", "TCombobox", "Spinbox"}
-
-
-def parse(combo: str) -> tuple[list[str], str]:
-    """``"ctrl+shift+k"`` -> ``(["Control", "Shift"], "k")``."""
-    parts = [part for part in str(combo).replace(" ", "").split("+") if part]
-    if not parts:
-        return [], ""
-    key = parts[-1]
-    modifiers: list[str] = []
-    for part in parts[:-1]:
-        canonical = MODIFIER_ALIASES.get(part.lower())
-        if canonical and canonical not in modifiers:
-            modifiers.append(canonical)
-
-    lowered = key.lower()
-    if lowered in KEY_NAMES:
-        return modifiers, KEY_NAMES[lowered]
-    if len(key) == 1 and key.isalnum():
-        return modifiers, lowered
-    if lowered.startswith("f") and lowered[1:].isdigit():
-        return modifiers, f"F{int(lowered[1:])}"
-    return modifiers, key[:1].upper() + key[1:]
-
-
-def normalize(combo: str) -> str:
-    modifiers, key = parse(combo)
-    if not key:
-        return ""
-    return "+".join([*modifiers, key])
 
 
 DISPLAY_KEYS = {
@@ -164,7 +96,14 @@ def is_text_input(widget: tk.Misc | None) -> bool:
 
 
 class ShortcutRegistry:
-    """Installs the user's shortcuts on the root window."""
+    """Installs the user's shortcuts on the root window.
+
+    Bindings go on the root *widget* rather than ``bind_all``: every child of
+    the main window carries the toplevel in its bindtags, so the shortcuts still
+    fire everywhere, but they run before Tk's ``all`` tag. That matters for
+    Ctrl+Tab, which Tk maps to ``<<NextWindow>>`` (focus traversal): a binding
+    on ``all`` is silently skipped for it, a binding on the toplevel is not.
+    """
 
     def __init__(self, root: tk.Misc, combos: dict[str, str], actions: dict[str, Callable[[], None]]) -> None:
         self._root = root
@@ -190,20 +129,25 @@ class ShortcutRegistry:
                 )
                 continue
             seen[sequence] = action
-            self._root.bind_all(sequence, self._wrap(action, handler), add="+")
+            self._root.bind(sequence, self._wrap(action, handler), add="+")
             self._bound.append((sequence, action))
 
     def uninstall(self) -> None:
         for sequence, action in self._bound:
             try:
-                self._root.unbind_all(sequence)
+                self._root.unbind(sequence)
             except tk.TclError:
                 logger.debug("Could not unbind %s (%s)", sequence, action)
         self._bound.clear()
 
     def _wrap(self, action: str, handler: Callable[[], None]) -> Callable[[tk.Event], str | None]:
+        # Typing must never trigger a shortcut, except the Tab-based tab
+        # switches: they cannot type anything, and Chrome keeps them active
+        # while the caret sits in a text field.
+        is_tab_switch = parse(self._combos.get(action, ""))[1] == "Tab"
+
         def callback(event: tk.Event) -> str | None:
-            if is_text_input(event.widget):
+            if not is_tab_switch and is_text_input(event.widget):
                 return None
             try:
                 handler()

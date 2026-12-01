@@ -12,6 +12,8 @@ GLYPHS = {
     "history": "\uE81C",
     "account": "\uE77B",
     "settings": "\uE713",
+    "list": "\uE8FD",
+    "edit": "\uE70F",
     "play": "\uE768",
     "pause": "\uE769",
     "stop": "\uE71A",
@@ -39,6 +41,7 @@ GLYPHS = {
     "plus": "\uE710",
     "minus": "\uE738",
     "music": "\uE8D6",
+    "video": "\uE714",
     "lock": "\uE72E",
     "globe": "\uE774",
 }

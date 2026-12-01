@@ -15,19 +15,34 @@ from collections.abc import Callable
 from pathlib import Path
 
 from diora.adapters.audio.mpv_engine import MpvAudioEngine
+from diora.adapters.radio.radio_browser import RadioBrowserClient
+from diora.adapters.radio.resolver import RadioStreamResolver
+from diora.adapters.resolver_router import SourceRouter
 from diora.adapters.storage.account_repo import FileAccountRepository
 from diora.adapters.storage.cache import TtlCache
 from diora.adapters.storage.history_store import HistoryStore
 from diora.adapters.storage.json_store import JsonStore
+from diora.adapters.storage.local_media_store import LocalMediaStore
+from diora.adapters.storage.playlist_store import PlaylistStore
+from diora.adapters.storage.radio_favorites_store import RadioFavoritesStore
+from diora.adapters.windows.global_hotkey import WindowsGlobalHotkey
+from diora.adapters.youtube.downloader import YtDlpDownloader
+from diora.adapters.youtube.innertube import InnertubeClient
 from diora.adapters.youtube.ytdlp_client import YtDlpSource, installed_version
 from diora.config.paths import Paths
 from diora.config.settings import Settings
 from diora.core.events import EventBus
 from diora.core.tasks import TaskRunner
 from diora.services.account_service import AccountService
+from diora.services.download_service import DownloadService
+from diora.services.feed_service import FeedService
 from diora.services.history_service import HistoryService
+from diora.services.hotkey_service import GlobalHotkeyService
 from diora.services.playback_service import PlaybackService
+from diora.services.playlist_service import PlaylistService
+from diora.services.radio_service import RadioService
 from diora.services.search_service import SearchService
+from diora.services.thumbnail_service import ThumbnailService
 from diora.ui.theme import Theme
 
 
@@ -40,8 +55,14 @@ class AppContext:
     runner: TaskRunner
     search: SearchService
     playback: PlaybackService
+    radio: RadioService
     account: AccountService
     history: HistoryService
+    playlists: PlaylistService
+    feed: FeedService
+    thumbnails: ThumbnailService
+    downloads: DownloadService
+    hotkeys: GlobalHotkeyService
     source: YtDlpSource
 
 
@@ -68,17 +89,23 @@ def build_context(paths: Paths, settings: Settings) -> AppContext:
 
     history = HistoryService(HistoryStore(JsonStore(paths.history_file)), bus)
 
-    def engine_factory(on_event: Callable[[str, object], None]) -> MpvAudioEngine:
+    playlists = PlaylistService(
+        PlaylistStore(JsonStore(paths.playlists_file)),
+        bus,
+    )
+
+    def engine_factory(on_event: Callable[[str, object], None], surface: int | None) -> MpvAudioEngine:
         return MpvAudioEngine(
             exe=paths.mpv_path(),
             volume=int(settings.get("playback", "volume")),
             on_event=on_event,
             log_file=paths.logs_dir / "mpv.log",
+            surface=surface,
         )
 
     playback = PlaybackService(
         engine_factory=engine_factory,
-        resolver=source,
+        resolver=SourceRouter({"radio": RadioStreamResolver()}, source),
         runner=runner,
         bus=bus,
         history=history,
@@ -88,11 +115,56 @@ def build_context(paths: Paths, settings: Settings) -> AppContext:
         autoplay_next=bool(settings.get("playback", "autoplay_next")),
     )
 
+    # Downloads are long: they get their own pool so searching or starting a
+    # track stays instant while a video is being saved. Radio recordings are
+    # indexed in the same store, which is what makes them appear in Local.
+    downloads = DownloadService(
+        downloader=YtDlpDownloader(
+            downloads_dir=paths.downloads_dir,
+            ffmpeg_path=paths.ffmpeg_path(),
+        ),
+        store=LocalMediaStore(JsonStore(paths.downloads_file)),
+        runner=TaskRunner(max_workers=2, name="diora-downloads"),
+        bus=bus,
+    )
+
+    radio = RadioService(
+        provider=RadioBrowserClient(),
+        store=RadioFavoritesStore(JsonStore(paths.radio_favorites_file)),
+        cache=TtlCache(JsonStore(paths.cache_dir / "radio.json")),
+        runner=runner,
+        bus=bus,
+        playback=playback,
+        recordings_dir=paths.recordings_dir,
+        downloads=downloads,
+    )
+
     account = AccountService(
         repo=FileAccountRepository(paths.account_file, paths.cookies_file),
         bus=bus,
         runner=runner,
     )
+
+    feed = FeedService(
+        provider=InnertubeClient(cookies_file=paths.cookies_file),
+        runner=runner,
+        bus=bus,
+        cache=TtlCache(JsonStore(paths.cache_dir / "feed.json")),
+        is_connected=lambda: account.info.connected,
+    )
+
+    # Thumbnails get their own small pool: fifty covers must not queue in front
+    # of a search or a stream resolution on the shared runner.
+    thumbnails = ThumbnailService(
+        cache_dir=paths.cache_dir,
+        bus=bus,
+        runner=TaskRunner(max_workers=3, name="diora-thumbs"),
+        enabled=bool(settings.get("app", "show_thumbnails")),
+    )
+
+    # The global shortcut is registered by the window (after the UI can show a
+    # message); the service only owns the listener.
+    hotkeys = GlobalHotkeyService(WindowsGlobalHotkey(), bus)
 
     return AppContext(
         paths=paths,
@@ -102,8 +174,14 @@ def build_context(paths: Paths, settings: Settings) -> AppContext:
         runner=runner,
         search=search,
         playback=playback,
+        radio=radio,
         account=account,
         history=history,
+        playlists=playlists,
+        feed=feed,
+        thumbnails=thumbnails,
+        downloads=downloads,
+        hotkeys=hotkeys,
         source=source,
     )
 

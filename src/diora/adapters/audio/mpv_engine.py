@@ -1,9 +1,15 @@
-"""mpv-backed audio engine.
+"""mpv-backed playback engine.
 
-mpv runs as a headless child process: ``--no-video`` means it decodes only the
-audio stream, which keeps CPU and RAM very low and is what makes "background
-playback" work. We talk to it over its JSON IPC pipe (see ``mpv_ipc``), so no
-DLL, no ctypes binding, and a crash of mpv cannot take the UI down.
+mpv runs as a child process and we talk to it over its JSON IPC pipe (see
+``mpv_ipc``), so no DLL, no ctypes binding, and a crash of mpv cannot take the
+UI down.
+
+Without a surface, mpv is a headless audio player: ``--no-video`` means it
+decodes only the audio stream, which keeps CPU and RAM very low and is what
+makes "background playback" work. When the UI hands us a window handle,
+mpv embeds its video output in that widget (``--wid``), on top of black
+letterbox bars, and follows the parent's size. Default key bindings are
+disabled in that mode so Tk keeps the keyboard.
 
 Events are pushed through ``on_event(name, payload)`` with these names:
 ``loaded``, ``start``, ``position``, ``duration``, ``paused``, ``volume``,
@@ -48,15 +54,33 @@ class MpvAudioEngine:
         volume: int = 70,
         on_event: EventHandler | None = None,
         log_file: Path | None = None,
+        surface: int | None = None,
     ) -> None:
         self._exe = Path(exe)
         self._volume = max(0, min(100, int(volume)))
         self._on_event = on_event or (lambda name, payload: None)
         self._log_file = log_file
+        self._surface = int(surface) if surface else None
         self._process: subprocess.Popen[bytes] | None = None
         self._ipc: MpvIpc | None = None
         self._position = 0.0
+        self._pending_start = 0.0
         self._last_position_sent = 0.0
+
+    def _window_args(self) -> list[str]:
+        """Video output flags: headless by default, embedded when asked."""
+        if self._surface is None:
+            return ["--no-video", "--force-window=no"]
+        return [
+            f"--wid={self._surface}",
+            "--force-window=yes",
+            # The panel is ours: no on-screen controls, no OSD, and mpv must not
+            # swallow Space/arrow keys while the video widget has the focus.
+            "--osc=no",
+            "--osd-level=0",
+            "--input-default-bindings=no",
+            "--input-vo-keyboard=no",
+        ]
 
     # ------------------------------------------------------------- lifecycle
     def start(self, timeout: float = 15.0) -> None:
@@ -73,9 +97,7 @@ class MpvAudioEngine:
             str(self._exe),
             "--no-config",
             "--idle=yes",
-            "--no-video",
             "--no-terminal",
-            "--force-window=no",
             "--audio-display=no",
             "--audio-client-name=Diora",
             f"--volume={self._volume}",
@@ -87,6 +109,7 @@ class MpvAudioEngine:
             "--gapless-audio=yes",
             "--ytdl=no",
             "--msg-level=all=warn",
+            *self._window_args(),
         ]
 
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -153,14 +176,28 @@ class MpvAudioEngine:
         logger.info("mpv stopped")
 
     # --------------------------------------------------------------- controls
-    def load(self, url: str, headers: dict[str, str] | None = None) -> None:
+    def load(
+        self,
+        url: str,
+        headers: dict[str, str] | None = None,
+        start: float = 0.0,
+        audio_url: str | None = None,
+    ) -> None:
         ipc = self._require_ipc()
         if headers:
             fields = [f"{key}: {value}" for key, value in headers.items()]
             ipc.command("set_property", "http-header-fields", fields)
         else:
             ipc.command("set_property", "http-header-fields", [])
-        self._position = 0.0
+        # YouTube ships picture and sound as two DASH streams; mpv plays the
+        # second URL as an external audio track. Clearing the list on every load
+        # is what stops a video's soundtrack from following an audio track.
+        ipc.command("set_property", "audio-files", [audio_url] if audio_url else [])
+        # mpv 0.42 rejects "loadfile ... start=1.0" (invalid parameter) and the
+        # option is not exposed as a runtime property, so the position is applied
+        # on "file-loaded" instead (see _handle_event).
+        self._pending_start = max(0.0, float(start))
+        self._position = self._pending_start
         ipc.command("loadfile", url, "replace")
 
     def play(self) -> None:
@@ -183,6 +220,19 @@ class MpvAudioEngine:
     def set_mute(self, muted: bool) -> None:
         self._require_ipc().command("set_property", "mute", bool(muted))
 
+    def start_recording(self, path: str) -> None:
+        """Dump the stream mpv is reading to ``path``.
+
+        ``stream-record`` writes the bytes as received (an MP3/AAC/TS stream),
+        so recording costs no second HTTP connection and no encoder. mpv only
+        creates the file once data arrives.
+        """
+        self._require_ipc().command("set_property", "stream-record", str(path))
+
+    def stop_recording(self) -> None:
+        if self._ipc is not None:
+            self._ipc.command("set_property", "stream-record", "")
+
     @property
     def position(self) -> float:
         return self._position
@@ -199,9 +249,20 @@ class MpvAudioEngine:
         except Exception:  # noqa: BLE001
             logger.exception("Audio event handler failed (%s)", name)
 
+    def _apply_pending_start(self) -> None:
+        """Jump to the requested position once mpv has the file.
+
+        Only asynchronous commands are allowed here: this runs on the IPC reader
+        thread, where a synchronous command would wait for its own reply.
+        """
+        position = self._pending_start
+        self._pending_start = 0.0
+        if position <= 0.5 or self._ipc is None:
+            return
+        self._position = position
+        self._ipc.command("seek", position, "absolute")
+
     def _handle_event(self, message: dict[str, Any]) -> None:
-        # Never send a synchronous command from here: this runs on the IPC
-        # reader thread and would deadlock waiting for its own reply.
         event = message.get("event")
         if event == "property-change":
             name = message.get("name")
@@ -221,6 +282,7 @@ class MpvAudioEngine:
             elif name == "mute" and data is not None:
                 self._emit("muted", bool(data))
         elif event == "file-loaded":
+            self._apply_pending_start()
             self._emit("loaded")
         elif event == "start-file":
             self._emit("start")
@@ -230,6 +292,6 @@ class MpvAudioEngine:
                 self._emit("ended")
             elif reason == "error":
                 detail = message.get("file_error") or "erreur de lecture"
-                self._emit("error", f"YouTube n'a pas pu fournir ce flux ({detail})")
+                self._emit("error", f"Le flux n'a pas pu être lu ({detail})")
         elif event == "shutdown":
             self._emit("closed")

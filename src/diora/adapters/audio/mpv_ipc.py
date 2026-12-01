@@ -192,6 +192,7 @@ class MpvIpc:
             if pending is not None:
                 pending.error = message.get("error", "success")
                 pending.data = message.get("data")
+                pending.event.set()
             return
 
         event = message.get("event")

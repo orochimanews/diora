@@ -44,9 +44,10 @@ Conséquence : pas de résultats personnalisés ni de pagination fine.
 
 ## ADR-006 — Stockage JSON/TOML, pas de SQLite
 
-Volume faible (≤ 100 entrées d'historique, cache borné), besoin d'édition
-manuelle des préférences. Écritures atomiques suffisantes. SQLite pourra
-arriver avec les playlists volumineuses.
+Volume faible (≤ 100 entrées d'historique, playlists locales de quelques
+centaines de titres, cache borné), besoin d'édition manuelle des préférences.
+Écritures atomiques suffisantes. SQLite pourra arriver si les playlists
+deviennent volumineuses.
 
 ## ADR-007 — Rebuild complet de l'UI au changement de thème
 
@@ -82,3 +83,76 @@ Le HTML de YouTube n'expose plus `LOGGED_IN`. La vérification poste sur
 Conséquence : si Google change cet endpoint, la vérification casse — mais elle
 échoue proprement avec un message clair, et ne « ment » jamais en déclarant
 connecté un compte qui ne l'est pas.
+
+## ADR-012 — Playlists locales copiées, pas des références
+
+Contexte : les playlists locales doivent rester lisibles sans compte YouTube et
+sans réseau. Décision : `LocalPlaylist` stocke les métadonnées complètes de
+chaque `Track` (`data/library/playlists.json`), au lieu d'une liste d'identifiants
+à résoudre chez YouTube. Conséquence : un titre supprimé de YouTube reste dans
+la playlist (il ne pourra simplement plus être lu) ; renommer ou réordonner ne
+coûte aucune requête. Une piste n'est ajoutée qu'une fois par playlist (id).
+
+## ADR-013 — Téléchargement via yt-dlp + ffmpeg embarqué
+
+Contexte : enregistrer une piste en MP3 ou en MP4 demande une conversion et une
+fusion que yt-dlp ne fait pas seul. Décision : `YtDlpDownloader` utilise yt-dlp
+pour le réseau et ffmpeg pour le format ; `scripts/fetch_ffmpeg.py` place
+`ffmpeg.exe` (et `ffprobe.exe`) dans `bin/`, comme mpv. Conséquence : premier
+build ou première installation plus lourds (~90 Mo), mais un utilisateur sans
+ffmpeg système peut télécharger. Le binaire est optionnel au build (le spec ne
+l'inclut que s'il existe) et `ffmpeg` du `PATH` sert de repli en développement.
+
+## ADR-014 — Radio par Radio Browser, URL comme identité
+
+Contexte : chercher des radios ne doit demander ni clé API ni compte, et les
+flux doivent être jouables tels quels par mpv. Décision : `RadioBrowserClient`
+interroge l'API publique `all.api.radio-browser.info` (nom + tri par
+popularité) et utilise `url_resolved` comme `Track.id`. Conséquence : un favori
+reste lisible même si le catalogue change, mais si une station change d'URL
+l'ancienne entrée devient muette ; un doublon d'URL est ignoré. Aucune
+résolution supplémentaire n'est nécessaire, d'où `RadioStreamResolver` et un
+`SourceRouter` dans `app.py`.
+
+## ADR-015 — Enregistrement radio par mpv `stream-record`
+
+Contexte : enregistrer un flux radio ne doit pas refaire un téléchargement ni
+imposer ffmpeg pour une simple copie. Décision : mpv enregistre lui-même le flux
+qu'il décode déjà (`stream-record`), dans `data/recordings/`, et le fichier est
+refermé par `stop_recording`. Conséquence : la copie est bit-à-bit (pas de
+réencodage), le coût réseau est nul, et l'extension vient du codec annoncé par
+Radio Browser (`mp3`, `aac`, `ogg`, `ts` pour HLS). mpv tamponne l'écriture : le
+fichier grossit surtout à l'arrêt ou par rafales, ce qui est normal.
+
+## ADR-016 — Raccourcis posés sur le widget racine, pas sur `bind_all`
+
+Contexte : le raccourci d'onglet suivant doit être Ctrl+Tab, comme Chrome. Sur
+Windows, Tk associe Ctrl+Tab à l'événement virtuel `<<NextWindow>>` du tag
+`all` (traversée de focus) : lorsque cet événement virtuel correspond, Tk
+exécute son script et **ignore le binding physique de la même combinaison sur
+`all`**. Un raccourci global posé avec `bind_all` ne se déclenche donc jamais
+pour Ctrl+Tab.
+Décision : `ShortcutRegistry` pose les combinaisons sur le widget racine
+(`root.bind`). Les bindtags d'un enfant sont `(widget, classe, toplevel, all)` :
+la combinaison est reçue partout dans la fenêtre principale, avant le tag `all`,
+et le `break` renvoyé par le gestionnaire empêche la traversée de focus.
+Conséquence : les raccourcis ne s'appliquent pas aux fenêtres modales (le
+dialogue de paramètres garde ses propres touches), ce qui est le comportement
+attendu. Ctrl+Tab reste actif quand le focus est dans un champ texte ; tous les
+autres raccourcis y sont ignorés.
+
+## ADR-017 — Raccourci global par `RegisterHotKey` sur un thread dédié
+
+Contexte : Alt+P doit mettre en lecture/pause même quand Diora est en
+arrière-plan. `RegisterHotKey` livre `WM_HOTKEY` à la **file de messages du
+thread** qui l'a enregistré, pas à une fenêtre ; le sub classement de la fenêtre
+Tk serait fragile.
+Décision : `WindowsGlobalHotkey` démarre un thread qui enregistre la
+combinaison (`MOD_NOREPEAT` pour éviter les bascules en rafale) et boucle sur
+`PeekMessageW`. Sur `WM_HOTKEY`, il publie `hotkey.play_pause` sur `EventBus` ;
+`UiBridge` rejoue l'action sur le thread Tk, donc aucune fonction de lecture
+n'est appelée depuis un thread secondaire. Le thread s'arrête et se
+désenregistre dans `shutdown`.
+Conséquence : la combinaison est réservée à l'échelle du système (les autres
+applications ne la reçoivent plus). Un échec (`ERROR_HOTKEY_ALREADY_REGISTERED`
+ou combinaison sans modificateur) est remonté en toast, sans bloquer l'app.

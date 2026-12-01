@@ -14,6 +14,12 @@ if not exist "bin\mpv.exe" (
   if errorlevel 1 goto error
 )
 
+if not exist "bin\ffmpeg.exe" (
+  echo [Diora] Fetching ffmpeg.exe...
+  uv run python scripts/fetch_ffmpeg.py
+  if errorlevel 1 goto error
+)
+
 if exist "uv.lock" (
   echo [Diora] Syncing dependencies from uv.lock...
   uv sync --frozen

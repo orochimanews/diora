@@ -21,11 +21,15 @@ class AudioEngineError(DioraError):
 
 
 class MediaSourceError(DioraError):
-    """A media source (YouTube today, radio later) failed."""
+    """A media source (YouTube, Radio Browser, local files) failed."""
 
 
 class StreamResolveError(MediaSourceError):
     """No playable audio stream could be obtained for a track."""
+
+
+class DownloadError(DioraError):
+    """Saving a track to disk failed."""
 
 
 class AccountError(DioraError):

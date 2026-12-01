@@ -15,15 +15,24 @@ from diora.ui.theme import Theme
 
 
 class Tooltip:
-    def __init__(self, widget: tk.Misc, text: str, delay: int = 450) -> None:
+    def __init__(
+        self,
+        widget: tk.Misc,
+        text: str,
+        delay: int = 450,
+        targets: tuple[tk.Misc, ...] = (),
+    ) -> None:
         self._widget = widget
         self._text = text
         self._delay = delay
         self._after_id: str | None = None
         self._window: tk.Toplevel | None = None
-        widget.bind("<Enter>", self._schedule, add="+")
-        widget.bind("<Leave>", self.hide, add="+")
-        widget.bind("<ButtonPress>", self.hide, add="+")
+        # Widgets that sit on top of ``widget`` (an icon, a label) receive the
+        # pointer themselves, so they need the same bindings.
+        for target in (widget, *targets):
+            target.bind("<Enter>", self._schedule, add="+")
+            target.bind("<Leave>", self.hide, add="+")
+            target.bind("<ButtonPress>", self.hide, add="+")
 
     def _schedule(self, _event: tk.Event | None = None) -> None:
         self.hide()
@@ -31,6 +40,11 @@ class Tooltip:
             self._after_id = self._widget.after(self._delay, self._show)
         except tk.TclError:
             self._after_id = None
+
+    def set_text(self, text: str) -> None:
+        """Replace the tooltip text (shortcuts are customisable)."""
+        self._text = text
+        self.hide()
 
     def _show(self) -> None:
         self._after_id = None
@@ -95,6 +109,7 @@ class IconButton(ctk.CTkButton):
         super().__init__(
             master,
             text=icons.icon(icon_name),
+            command=command,
             font=theme.icon_font(icon_size),
             width=size,
             height=size,
@@ -106,8 +121,15 @@ class IconButton(ctk.CTkButton):
             **kwargs,
         )
         self.icon_name = icon_name
+        self.tooltip: Tooltip | None = None
         if tooltip:
-            Tooltip(self, tooltip)
+            self.tooltip = Tooltip(self, tooltip)
+
+    def set_tooltip(self, text: str) -> None:
+        if self.tooltip is None:
+            self.tooltip = Tooltip(self, text)
+        else:
+            self.tooltip.set_text(text)
 
     @staticmethod
     def _colors(theme: Theme, variant: str) -> tuple[str, str, str]:

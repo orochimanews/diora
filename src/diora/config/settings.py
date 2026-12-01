@@ -40,7 +40,11 @@ class Spec:
 
 # (action name used in code) -> (default combo, comment shown in the file)
 SHORTCUTS: dict[str, tuple[str, str]] = {
-    "play_pause": ("space", "Play or pause the current track"),
+    "play_pause": ("space", "Play or pause the current track (Diora focused)"),
+    "play_pause_global": (
+        "Alt+p",
+        "Play or pause even when Diora is in the background (Windows global shortcut)",
+    ),
     "stop": ("Control+period", "Stop playback"),
     "next_track": ("Control+Right", "Next track in the queue"),
     "previous_track": ("Control+Left", "Previous track"),
@@ -50,12 +54,40 @@ SHORTCUTS: dict[str, tuple[str, str]] = {
     "volume_down": ("Control+Down", "Volume down"),
     "mute": ("Control+M", "Mute or unmute"),
     "focus_search": ("Control+F", "Focus the search field"),
-    "nav_search": ("Control+1", "Open the Search tab (same as Chrome)"),
-    "nav_history": ("Control+2", "Open the History tab"),
-    "nav_account": ("Control+3", "Open the Account tab"),
-    "nav_settings": ("Control+4", "Open Settings"),
+    "next_tab": ("Control+Tab", "Go to the next tab (same as Chrome)"),
+    "previous_tab": ("Control+Shift+Tab", "Go to the previous tab (same as Chrome)"),
+    "nav_playlists": ("Control+1", "Open the Playlists tab"),
+    "nav_search": ("Control+2", "Open the Search tab (same as Chrome)"),
+    "nav_radio": ("Control+3", "Open the Radio tab"),
+    "nav_history": ("Control+4", "Open the History tab"),
+    "nav_account": ("Control+5", "Open the Account tab"),
+    "nav_local": ("Control+6", "Open the Local media tab"),
+    "nav_settings": ("Control+7", "Open Settings"),
     "quit": ("Control+Q", "Quit Diora"),
 }
+
+# Old settings files numbered the tabs from Search (Ctrl+1). Playlists became
+# the first tab, so the default combos shifted by one; only untouched defaults
+# are moved, custom shortcuts are kept as they are.
+LEGACY_TAB_SHORTCUTS: dict[str, tuple[str, str]] = {
+    "nav_search": ("Control+1", "Control+2"),
+    "nav_history": ("Control+2", "Control+3"),
+    "nav_account": ("Control+3", "Control+4"),
+    "nav_settings": ("Control+4", "Control+5"),
+}
+
+# The Radio tab was inserted just after Search. Only untouched defaults move;
+# a combo chosen by the user keeps its value.
+RADIO_TAB_SHORTCUTS: dict[str, tuple[str, str]] = {
+    "nav_history": ("Control+3", "Control+4"),
+    "nav_account": ("Control+4", "Control+5"),
+    "nav_local": ("Control+5", "Control+6"),
+    "nav_settings": ("Control+6", "Control+7"),
+}
+
+# Alt+P was briefly the in-app default. It is now the *global* shortcut, and
+# Space is back for the in-app one. Only an untouched default moves.
+LEGACY_PLAY_PAUSE = ("Alt+p", "space")
 
 SPECS: tuple[Spec, ...] = (
     Spec("app", "theme", "dark", "dark | light", choices=("dark", "light")),
@@ -74,9 +106,30 @@ SPECS: tuple[Spec, ...] = (
     Spec("app", "window_y", -1, "Last window position (-1 = centred)", kind="int", minimum=-1, maximum=10000),
     Spec(
         "app",
+        "window_size",
+        "last",
+        "Window size on startup: last | maximized | large | medium | small",
+        choices=("last", "maximized", "large", "medium", "small"),
+    ),
+    Spec(
+        "app",
         "compact_nav",
         False,
         "Hide tab labels and keep icons only (automatic on narrow windows)",
+        kind="bool",
+    ),
+    Spec(
+        "app",
+        "show_thumbnails",
+        False,
+        "Show video thumbnails in track lists (downloaded once, then cached)",
+        kind="bool",
+    ),
+    Spec(
+        "app",
+        "show_related",
+        False,
+        "Show a related-videos panel on the right while a track plays",
         kind="bool",
     ),
     Spec("playback", "volume", 70, "Startup volume, 0-100", kind="int", minimum=0, maximum=100),
@@ -148,6 +201,7 @@ class Settings:
             for key, value in content.items():
                 if (section, key) not in known_keys:
                     unknown.setdefault(section, {})[key] = value
+        _migrate_shortcuts(raw)
         return cls(values=raw, unknown=unknown)
 
     # ------------------------------------------------------------------ save
@@ -250,3 +304,23 @@ def _backup(path: Path) -> None:
         path.replace(path.with_suffix(path.suffix + ".broken"))
     except OSError:
         pass
+
+
+def _migrate_shortcuts(raw: dict[str, Any]) -> None:
+    shortcuts = raw.get("shortcuts")
+    if not isinstance(shortcuts, dict):
+        return
+    if shortcuts.get("play_pause") == LEGACY_PLAY_PAUSE[0]:
+        shortcuts["play_pause"] = LEGACY_PLAY_PAUSE[1]
+    if "nav_playlists" not in shortcuts:
+        for action, (old, new) in LEGACY_TAB_SHORTCUTS.items():
+            if shortcuts.get(action) == old:
+                shortcuts[action] = new
+    # The Local tab was inserted before Settings: the old default Ctrl+5 must
+    # become Ctrl+6, but a combo the user chose himself is left alone.
+    if "nav_local" not in shortcuts and shortcuts.get("nav_settings") == "Control+5":
+        shortcuts["nav_settings"] = "Control+6"
+    if "nav_radio" not in shortcuts:
+        for action, (old, new) in RADIO_TAB_SHORTCUTS.items():
+            if shortcuts.get(action) == old:
+                shortcuts[action] = new

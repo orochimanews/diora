@@ -11,6 +11,16 @@ if not exist "bin\mpv.exe" (
   if errorlevel 1 goto error
 )
 
+set "NEED_FFMPEG=0"
+if not exist "bin\ffmpeg.exe" set "NEED_FFMPEG=1"
+where ffmpeg >nul 2>nul
+if not errorlevel 1 set "NEED_FFMPEG=0"
+if "%NEED_FFMPEG%"=="1" (
+  echo [Diora] ffmpeg.exe not found, downloading it...
+  uv run python scripts/fetch_ffmpeg.py
+  if errorlevel 1 goto error
+)
+
 echo [Diora] Syncing dependencies...
 uv sync
 if errorlevel 1 goto error

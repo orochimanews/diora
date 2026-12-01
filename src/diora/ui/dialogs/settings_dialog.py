@@ -1,4 +1,4 @@
-"""Settings dialog: theme, playback, YouTube, shortcuts, about.
+"""Settings dialog: appearance, window size, playback, YouTube, shortcuts, about.
 
 Everything shown here is wired to a real behaviour. Changes are collected in
 the form and applied when the user saves; Escape closes without saving, and a
@@ -17,7 +17,7 @@ import diora
 from diora.config.paths import Paths
 from diora.config.settings import SHORTCUTS, Settings
 from diora.ui import icons
-from diora.ui.shortcuts import conflicts, from_event, normalize, to_display
+from diora.ui.shortcuts import conflicts, from_event, normalize, parse, to_display
 from diora.ui.theme import Theme
 from diora.ui.widgets.number_stepper import NumberStepper
 from diora.ui.widgets.scroll_frame import ScrollFrame
@@ -25,8 +25,22 @@ from diora.ui.widgets.scroll_frame import ScrollFrame
 QUALITY_LABELS = {"best": "Meilleure", "medium": "Moyenne", "low": "Basse"}
 QUALITY_KEYS = {label: key for key, label in QUALITY_LABELS.items()}
 
+# Window presets. ``last`` is not a size: it keeps the geometry of the
+# previous session, which is what Diora did before this setting existed.
+WINDOW_LABELS = {
+    "maximized": "Maximisée",
+    "large": "Grande",
+    "medium": "Moyenne",
+    "small": "Petite",
+}
+WINDOW_KEYS = {label: key for key, label in WINDOW_LABELS.items()}
+WINDOW_NOW_ORDER = ("maximized", "large", "medium", "small")
+START_LABELS = {"last": "Dernière taille", **WINDOW_LABELS}
+START_KEYS = {label: key for key, label in START_LABELS.items()}
+
 SHORTCUT_LABELS = {
     "play_pause": "Lecture / pause",
+    "play_pause_global": "Lecture / pause (global)",
     "stop": "Arrêter la lecture",
     "next_track": "Piste suivante",
     "previous_track": "Piste précédente",
@@ -36,9 +50,14 @@ SHORTCUT_LABELS = {
     "volume_down": "Volume -",
     "mute": "Couper le son",
     "focus_search": "Aller au champ de recherche",
+    "next_tab": "Onglet suivant",
+    "previous_tab": "Onglet précédent",
+    "nav_playlists": "Onglet Playlists",
     "nav_search": "Onglet Recherche",
+    "nav_radio": "Onglet Radio",
     "nav_history": "Onglet Historique",
     "nav_account": "Onglet Compte",
+    "nav_local": "Onglet Local",
     "nav_settings": "Ouvrir les paramètres",
     "quit": "Quitter Diora",
 }
@@ -55,6 +74,7 @@ class SettingsDialog(ctk.CTkToplevel):
         on_saved: Callable[[], None],
         clear_cache: Callable[[], None],
         notify: Callable[[str, str], None],
+        apply_window_size: Callable[[str], None] | None = None,
         update_ytdlp: Callable[[], None] | None = None,
         ytdlp_version: str = "",
     ) -> None:
@@ -66,6 +86,7 @@ class SettingsDialog(ctk.CTkToplevel):
         self._on_saved = on_saved
         self._clear_cache = clear_cache
         self._notify = notify
+        self._apply_window_size = apply_window_size
         self._update_ytdlp = update_ytdlp
         self._ytdlp_version = ytdlp_version
         self._combos = settings.shortcuts()
@@ -145,7 +166,11 @@ class SettingsDialog(ctk.CTkToplevel):
 
     # ---------------------------------------------------------------- building
     def _build_appearance(self) -> None:
-        tab = self._tabs.tab("Apparence")
+        # The tab now holds eight rows: scroll instead of clipping the last
+        # one when the dialog is not tall enough.
+        scroll = ScrollFrame(self._tabs.tab("Apparence"), self.theme, background=self.theme.c("panel"))
+        scroll.pack(fill="both", expand=True, padx=6, pady=(2, 8))
+        tab = scroll.body
         self._section(tab, "Apparence")
 
         def build_theme(box: tk.Misc) -> tk.Misc:
@@ -202,6 +227,63 @@ class SettingsDialog(ctk.CTkToplevel):
             extra_factory=build_scale_value,
         )
 
+        self._section(tab, "Fenêtre")
+
+        def build_window_now(box: tk.Misc) -> tk.Misc:
+            self._window_now = ctk.CTkSegmentedButton(
+                box,
+                values=[WINDOW_LABELS[key] for key in WINDOW_NOW_ORDER],
+                font=self.theme.font("body", "bold"),
+                fg_color=self.theme.c("panel_alt"),
+                selected_color=self.theme.c("accent"),
+                selected_hover_color=self.theme.c("accent_hover"),
+                unselected_color=self.theme.c("panel_alt"),
+                unselected_hover_color=self.theme.c("panel_hover"),
+                text_color=self.theme.c("text"),
+                command=self._on_window_now,
+            )
+            # A window resized by hand matches no preset: leave the buttons
+            # unselected rather than lying about the current size.
+            self._window_now.set("")
+            return self._window_now
+
+        self._add_control(
+            tab,
+            "Taille maintenant",
+            build_window_now,
+            "Redimensionne la fenêtre tout de suite. Ce choix n'est pas retenu au démarrage.",
+        )
+
+        def build_window_start(box: tk.Misc) -> tk.Misc:
+            self._window_start = ctk.CTkOptionMenu(
+                box,
+                values=list(START_LABELS.values()),
+                font=self.theme.font("body"),
+                dropdown_font=self.theme.font("body"),
+                fg_color=self.theme.c("panel_alt"),
+                button_color=self.theme.c("panel_alt"),
+                button_hover_color=self.theme.c("panel_hover"),
+                text_color=self.theme.c("text"),
+                dropdown_fg_color=self.theme.c("panel_alt"),
+                dropdown_hover_color=self.theme.c("panel_hover"),
+                dropdown_text_color=self.theme.c("text"),
+                width=176,
+                height=34,
+                corner_radius=8,
+            )
+            self._window_start.set(
+                START_LABELS.get(str(self._settings.get("app", "window_size")), "Dernière taille")
+            )
+            return self._window_start
+
+        self._add_control(
+            tab,
+            "Taille au démarrage",
+            build_window_start,
+            "Appliquée à la prochaine ouverture. « Dernière taille » reprend la taille et la position "
+            "de la dernière session.",
+        )
+
         def build_compact(box: tk.Misc) -> tk.Misc:
             self._compact = self._switch(box, self._settings.get("app", "compact_nav"))
             return self._compact
@@ -211,6 +293,28 @@ class SettingsDialog(ctk.CTkToplevel):
             "Menu compact",
             build_compact,
             "Icônes seules dans le menu. Automatique sur fenêtre étroite.",
+        )
+
+        def build_thumbnails(box: tk.Misc) -> tk.Misc:
+            self._show_thumbnails = self._switch(box, self._settings.get("app", "show_thumbnails"))
+            return self._show_thumbnails
+
+        self._add_control(
+            tab,
+            "Afficher les miniatures",
+            build_thumbnails,
+            "Vignettes des vidéos dans les listes. Téléchargées une fois puis gardées en cache.",
+        )
+
+        def build_related(box: tk.Misc) -> tk.Misc:
+            self._show_related = self._switch(box, self._settings.get("app", "show_related"))
+            return self._show_related
+
+        self._add_control(
+            tab,
+            "Panneau de recommandations",
+            build_related,
+            "Affiche à droite les vidéos suggérées pour le morceau en cours. Désactivé par défaut.",
         )
 
     def _build_playback(self) -> None:
@@ -366,7 +470,12 @@ class SettingsDialog(ctk.CTkToplevel):
                 command=self._on_clear_cache,
             )
 
-        self._add_control(tab, "Cache des recherches", build_clear, "Les recherches récentes sont conservées 6 heures.")
+        self._add_control(
+            tab,
+            "Cache",
+            build_clear,
+            "Efface les recherches YouTube et radio, et les miniatures téléchargées.",
+        )
 
         self._section(tab, "Compte")
         tk.Label(
@@ -392,7 +501,20 @@ class SettingsDialog(ctk.CTkToplevel):
             bg=self.theme.c("panel"),
             fg=self.theme.c("text_muted"),
             anchor="w",
-        ).pack(fill="x", padx=18, pady=(12, 4))
+        ).pack(fill="x", padx=18, pady=(12, 0))
+        tk.Label(
+            tab,
+            text=(
+                "« Lecture / pause (global) » est un raccourci Windows : il agit même "
+                "quand Diora est en arrière-plan. Il doit inclure Ctrl, Alt, Maj ou Win."
+            ),
+            font=self.theme.font("small"),
+            bg=self.theme.c("panel"),
+            fg=self.theme.c("text_muted"),
+            anchor="w",
+            justify="left",
+            wraplength=680,
+        ).pack(fill="x", padx=18, pady=(2, 4))
 
         self._conflict_label = tk.Label(
             tab,
@@ -566,6 +688,11 @@ class SettingsDialog(ctk.CTkToplevel):
     def _on_scale(self, value: float) -> None:
         self._scale_value.configure(text=f"{float(value):.2f}x")
 
+    def _on_window_now(self, label: str) -> None:
+        key = WINDOW_KEYS.get(label)
+        if key is not None and self._apply_window_size is not None:
+            self._apply_window_size(key)
+
     def _on_volume(self, value: float) -> None:
         self._volume_value.configure(text=f"{int(round(float(value)))}%")
 
@@ -628,21 +755,29 @@ class SettingsDialog(ctk.CTkToplevel):
             button.configure(text=to_display(self._combos[action]), fg_color=self.theme.c("panel_alt"))
 
     def _refresh_conflicts(self) -> None:
+        messages: list[str] = []
+        modifiers, key = parse(self._combos.get("play_pause_global", ""))
+        if key and not modifiers:
+            messages.append(
+                "Le raccourci global doit inclure Ctrl, Alt, Maj ou Win."
+            )
         duplicates = conflicts(self._combos)
-        if not duplicates:
-            self._conflict_label.configure(text="")
-            return
-        parts = [
-            " / ".join(SHORTCUT_LABELS.get(action, action) for action in actions)
-            for actions in duplicates.values()
-        ]
-        self._conflict_label.configure(text="Conflit : " + " · ".join(parts) + " partagent la même combinaison.")
+        if duplicates:
+            parts = [
+                " / ".join(SHORTCUT_LABELS.get(action, action) for action in actions)
+                for actions in duplicates.values()
+            ]
+            messages.append("Conflit : " + " · ".join(parts) + " partagent la même combinaison.")
+        self._conflict_label.configure(text=" ".join(messages))
 
     # ------------------------------------------------------------------ saving
     def _collect(self) -> None:
         self._settings.set("app", "theme", "light" if self._theme_toggle.get() == "Clair" else "dark")
         self._settings.set("app", "ui_scale", round(float(self._scale.get()), 2))
+        self._settings.set("app", "window_size", START_KEYS.get(self._window_start.get(), "last"))
         self._settings.set("app", "compact_nav", bool(self._compact.get()))
+        self._settings.set("app", "show_thumbnails", bool(self._show_thumbnails.get()))
+        self._settings.set("app", "show_related", bool(self._show_related.get()))
         self._settings.set("playback", "volume", int(round(float(self._volume.get()))))
         self._settings.set("playback", "remember_volume", bool(self._remember_volume.get()))
         self._settings.set("playback", "seek_seconds", self._seek.get())
